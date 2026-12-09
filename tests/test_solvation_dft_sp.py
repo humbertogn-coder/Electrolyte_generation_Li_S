@@ -84,3 +84,60 @@ def test_orca_failure_codes(tmp_path):
     p.write_text("Program Version 6.1.1\n ... SCF NOT CONVERGED AFTER 125 CYCLES\n aborting the run\n")
     assert dft_sp._error_code(dft_sp.parse_orca(p)) == "SCF_NOT_CONVERGED"
     assert EH_TO_EV > 27
+
+
+def test_continuum_variants_share_geometries_and_are_separate_levels(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner_mod, "run_xtb", fake_xtb)
+    assert run_exchange.main(["--solvents", "DME", "--poses", "2", "--isolated-poses", "2",
+                              "--isolated-conformers", "10", "--out", str(tmp_path / "run")]) == 0
+    dirs = {}
+    for name in ("gas", "ether", "dme"):
+        dirs[name] = tmp_path / f"dft_{name}"
+        assert dft_sp.main(["export", str(tmp_path / "run"), "--out", str(dirs[name]), "--continuum", name]) == 0
+    sub = "Lip(1)DME(2)"
+    gas_inp = (dirs["gas"] / sub / "input.inp").read_text()
+    assert "CPCM" not in gas_inp and "%cpcm" not in gas_inp and gas_inp.startswith("! wB97X-D3 def2-TZVPD")
+    assert "%cpcm epsilon 7.2 refrac 1.3796 end" in (dirs["dme"] / sub / "input.inp").read_text()
+    assert "%cpcm epsilon 4.33 refrac 1.3526 end" in (dirs["ether"] / sub / "input.inp").read_text()
+    geo = {n: (d / sub / "geometry.xyz").read_text() for n, d in dirs.items()}
+    assert geo["gas"] == geo["ether"] == geo["dme"]
+
+    # fake ORCA: the continuum stabilizes every ion by a fixed amount, neutral species by nothing
+    shift = {"gas": 0.0, "ether": -0.05, "dme": -0.06}
+    for name, d in dirs.items():
+        for c in d.iterdir():
+            if (c / "meta.json").exists():
+                meta = json.loads((c / "meta.json").read_text())
+                n = int((c / "geometry.xyz").read_text().split()[0])
+                e = meta["xtb"]["energy_eh"] - 1.0 * n + shift[name] * abs(meta["net_charge"])
+                (c / "orca.out").write_text(ORCA_OK.format(e=e))
+    cmp_ = dft_sp.compare([dirs["gas"], dirs["ether"], dirs["dme"]])
+    assert cmp_["columns"] == ["gas", "ether", "dme"] and not any(cmp_["failed"].values())
+    ex = next(r for r in cmp_["rows"] if r["reaction"] == "exchange_n2")
+    # two ions become a neutral pair: the continuum term is +2 x 0.05 Eh (ether), +2 x 0.06 Eh (dme)
+    assert ex["delta_e_dft_gas_eV"] == pytest.approx(0.0, abs=1e-6)
+    assert ex["continuum_ether_eV"] == pytest.approx(0.10 * EH_TO_EV, abs=1e-3)
+    assert ex["continuum_dme_eV"] == pytest.approx(0.12 * EH_TO_EV, abs=1e-3)
+
+    gas = dft_sp.import_results(dirs["gas"])["records"]
+    assert all(r["solvation_model"] == "none" and r["solvation_reference"] is None for r in gas)
+    assert all(errors("calculation_record", r) == [] for r in gas)
+    dme = dft_sp.import_results(dirs["dme"])["records"]
+    assert {r["solvation_reference"] for r in dme} == {"1,2-dimethoxyethane (epsilon=7.2, n=1.3796)"}
+    assert dft_sp.main(["compare", str(dirs["gas"]), str(dirs["ether"]), str(dirs["dme"])]) == 0
+    assert (tmp_path / "dft_compare.csv").exists()
+
+    # a folder with another geometry is refused
+    g = dirs["dme"] / sub / "meta.json"
+    meta = json.loads(g.read_text())
+    meta["geometry_sha256"] = "0" * 64
+    g.write_text(json.dumps(meta))
+    with pytest.raises(ValueError):
+        dft_sp.compare([dirs["gas"], dirs["dme"]])
+
+
+def test_continuum_spec():
+    assert dft_sp.continuum("eps=20,n=1.4")["epsilon"] == 20.0
+    assert dft_sp.header(dft_sp.continuum("ether")) == dft_sp.HEADER
+    with pytest.raises(ValueError):
+        dft_sp.continuum("water")

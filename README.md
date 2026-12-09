@@ -140,6 +140,9 @@ python -m pace_s.solvation.merge_runs RUN_A RUN_B CREST_RUN --out MERGED2
 DFT check of the same minima (ADR D9): `python -m pace_s.solvation.dft_sp export
 RUN_A RUN_B CREST_RUN --out MERGED2/dft`, then `workflows/slurm/orca_sp_array.sbatch`
 on Grace and `python -m pace_s.solvation.dft_sp import MERGED2/dft`.
+The same geometries at other continua (ADR D10): `dft_sp export ... --continuum gas`
+(or `dme`, `eps=E,n=N`) into its own folder, then `dft_sp compare DFT_GAS DFT_ETHER DFT_DME`.
+`scripts/grace/dft_collect.sh` shows the status on Grace and packs the results.
 
 ## Working rules
 

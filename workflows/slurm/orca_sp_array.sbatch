@@ -1,27 +1,27 @@
 #!/bin/bash
-# ORCA single points (wB97X-D3/def2-TZVPD, RIJCOSX, CPCM ether) on the xtb minima of the
+# ORCA single points (wB97X-D3/def2-TZVPD, RIJCOSX; continuum chosen at export) on the xtb minima of the
 # solvation clusters. One array task per folder written by `dft_sp export`.
 #
-# Steps:
+# Steps (one folder per continuum: dft = ether, dft_gas, dft_dme; see `dft_sp export --continuum`):
 #   1. laptop (Anaconda Prompt, repo root):
-#        set PYTHONPATH=%CD%\src
-#        python -m pace_s.solvation.dft_sp export <run dirs> --out data\campaigns\<name>\dft
-#        scp -r data\campaigns\<name>\dft <netid>@grace.hprc.tamu.edu:/scratch/user/<netid>/<name>_dft
+#        scripts\windows\dft_sp.bat export <run dirs> --out data\campaigns\<name>\dft_gas --continuum gas
+#        scp -r data\campaigns\<name>\dft_gas <netid>@grace.hprc.tamu.edu:/scratch/user/<netid>/<name>/
+#      (the folder /scratch/user/<netid>/<name> must exist on Grace before the copy)
 #   2. Grace (repo root):
-#        chmod -R u+w /scratch/user/$USER/<name>_dft      # scp from Windows may copy it read-only
+#        chmod -R u+w /scratch/user/$USER/<name>          # scp from Windows may copy it read-only
 #        mkdir -p /scratch/user/$USER/logs                 # Slurm cannot start without it
-#        N=$(ls -d /scratch/user/$USER/<name>_dft/*/ | wc -l)
-#        sbatch --array=0-$((N-1)) workflows/slurm/orca_sp_array.sbatch /scratch/user/$USER/<name>_dft
-#        cat /scratch/user/$USER/<name>_dft/*/orca.status
-#   3. laptop: copy the folder back over the local one with scp, then
-#        python -m pace_s.solvation.dft_sp import data\campaigns\<name>\dft
+#        N=$(ls -d /scratch/user/$USER/<name>/dft_gas/*/ | wc -l)
+#        sbatch --array=0-$((N-1)) workflows/slurm/orca_sp_array.sbatch /scratch/user/$USER/<name>/dft_gas
+#        bash scripts/grace/dft_collect.sh /scratch/user/$USER/<name>    # status; packs results when all are done
+#   3. laptop: copy and extract the archive (commands printed in scripts/grace/dft_collect.sh), then
+#        scripts\windows\dft_sp.bat compare data\campaigns\<name>\dft_gas data\campaigns\<name>\dft ...
 #
 # Each folder keeps input.inp, run.inp (input + %pal), orca.out, orca.status, meta.json and
 # geometry.xyz; ORCA scratch files are deleted. A folder whose orca.out already ends normally
 # is skipped, so resubmitting the same command only redoes the failed ones.
 #
-# Cost (orca_check on Grace, 4 MPI tasks): DME 92 s, Li+-DME 76 s. The 45-atom clusters
-# should take minutes to well under an hour with 8 tasks.
+# Cost measured on Grace (8 MPI tasks, CPCM ether, 2026-11-24): 27 s (Li+) to 7.7 min
+# (Li(DEE)2+, 45 atoms); 14 calculations for three molecules, about 40 min of wall time in total.
 #
 # ORCA parallelizes with MPI processes: --ntasks (not --cpus-per-task), full path, no mpirun.
 #SBATCH --job-name=paces_orca_sp

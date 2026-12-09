@@ -157,6 +157,27 @@ re-optimization) and energies stay electronic, so the comparison isolates the
 Hamiltonian and continuum. If DME and DEE still coincide at DFT, the limitation
 is in the descriptor (cluster size, missing free-energy terms), not in xtb.
 
+### D10 — First DFT results; continuum scan; no MLIP for now (2026-12-09)
+
+First single points (13 of 14; Li(TTE)2+ pending): exchange n = 2 is -2.679 (DME)
+and -2.673 eV (DEE) with GFN2-xTB/ALPB and +0.981 and +1.281 eV with
+wB97X-D3/def2-TZVPD/CPCM(ether); binding n = 1 is -2.659 / -2.767 / -1.751 eV
+(xtb; DME, DEE, TTE) and -1.564 / -1.603 / -0.819 eV (DFT). The DFT - xtb
+difference is large but nearly constant within a reaction type (3.66 and 3.95 eV
+for exchange; 0.93 to 1.16 eV for binding), so xtb energies are not usable as
+labels but a learned correction (Delta-learning) is plausible. Consequences:
+
+- `dft_sp export --continuum gas|ether|dme|eps=E,n=N` writes the same geometries
+  at other continua and `dft_sp compare` puts them side by side; the gas-phase
+  column separates the electronic-structure error from the solvation model
+  (ion + ion -> neutral pair reactions depend strongly on the dielectric
+  constant).
+- The MLIP tier is postponed. The project closes on: validated cluster protocol
+  (sampling + CREST), DFT labels on a benchmark set of known solvents and
+  diluents, and a Delta-learning model xtb -> DFT evaluated with family splits.
+- `scripts/grace/dft_collect.sh` reports the status of the ORCA folders and packs
+  only the results, to avoid copying a folder while ORCA is still running.
+
 ## Physical rules enforced in code
 
 - Every reaction checks conservation of elements and total charge on creation
