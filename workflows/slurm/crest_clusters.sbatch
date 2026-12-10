@@ -8,6 +8,7 @@
 #              then copy the folder to Grace (data/campaigns is not in git), from PowerShell:
 #              scp -r data\campaigns\<merged>\crest_inputs <netid>@grace.hprc.tamu.edu:/scratch/user/<netid>/
 #   3. Grace:  mkdir -p /scratch/user/$USER/logs     # Slurm cannot start the job if this folder is missing
+#              chmod -R u+w /scratch/user/$USER/crest_inputs   # scp from Windows may copy it read-only
 #              N=$(ls -d /scratch/user/$USER/crest_inputs/*/ | wc -l)
 #              sbatch --array=0-$((N-1)) workflows/slurm/crest_clusters.sbatch /scratch/user/$USER/crest_inputs
 #   4. copy the folder back over the laptop one (scp -r <netid>@grace...:/scratch/user/<netid>/crest_inputs
@@ -19,9 +20,9 @@
 # crest.out there (scratch files are deleted at the end). A folder that already has
 # crest_best.xyz is skipped, so resubmitting the same command only redoes the failed ones.
 #
-# MODE: "" (default, full iMTD-GC search) or "--quick". Measured in the cloud (2 cores,
-# --quick): Li+/FSI-/DME, 24 atoms, 5.5 min. Full mode is ~3-5x longer; 45-atom clusters
-# (two DEE or TTE) take one to a few hours on 8 cores.
+# MODE: "" (default, full iMTD-GC search) or "--quick". Measured on Grace (8 cores, full
+# mode, 2026-11-23): Li+/FSI-/DME 26 atoms 5 min, Li+/FSI-/TTE 28 atoms 13 min,
+# Li(TTE)2+ 37 atoms 14 min, Li(DEE)2+ 45 atoms 22 min (about 0.7-3 SU each).
 #
 #SBATCH --job-name=paces_crest
 #SBATCH --time=12:00:00
@@ -46,6 +47,11 @@ TASK=${SLURM_ARRAY_TASK_ID:-0}
 D=${DIRS[$TASK]}
 cd "$D"
 if [ -s crest_best.xyz ]; then echo "$D: already done"; exit 0; fi
+# scp from Windows can deliver read-only folders; CREST must write here
+if [ ! -w . ]; then
+    echo "$D is not writable. Run once on Grace:  chmod -R u+w $INPUTS   and resubmit."
+    exit 1
+fi
 # leave a trace in the cluster folder itself, so a failed task is visible after copying it back
 STATUS=crest.status
 echo "started $(date) job ${SLURM_ARRAY_JOB_ID:-?}_${TASK} on $(hostname) crest=$CREST" > "$STATUS"
@@ -56,8 +62,11 @@ UHF=$(cat .UHF)
 ALPB=$(grep -o '"alpb": *"[^"]*"' meta.json | sed 's/.*"\([^"]*\)"$/\1/' || true)
 SOLV=""
 [ -n "$ALPB" ] && SOLV="--alpb $ALPB"
-echo "$(date) $D chrg=$CHRG uhf=$UHF $SOLV $MODE threads=$OMP_NUM_THREADS"
-"$CREST" input.xyz --gfn2 $SOLV --chrg "$CHRG" --uhf "$UHF" --nci $MODE -T "$OMP_NUM_THREADS" > crest.out 2>&1
+echo "$(date) $D chrg=$CHRG uhf=$UHF $SOLV $MODE threads=$OMP_NUM_THREADS"  # --nci added below for Li+ clusters
+# NCI mode (wall potential that keeps the complex together) only for Li+ clusters
+NCI=""
+grep -qiE '^[[:space:]]*li[[:space:]]' input.xyz && NCI="--nci"
+"$CREST" input.xyz --gfn2 $SOLV --chrg "$CHRG" --uhf "$UHF" $NCI $MODE -T "$OMP_NUM_THREADS" > crest.out 2>&1
 grep -q "CREST terminated normally" crest.out || { echo "$D: CREST did not terminate normally"; tail -20 crest.out;
     echo "FAILED: CREST did not terminate normally $(date)" >> "$STATUS"; exit 1; }
 # keep only what crest_import and a reader need

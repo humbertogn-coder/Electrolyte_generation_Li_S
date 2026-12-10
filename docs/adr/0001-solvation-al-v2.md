@@ -120,6 +120,16 @@ the difference fell to 0.04-0.14 eV, of the same size as the DEE-DME gap. So:
   pose sampling is reported (crest_gain_eV). Cloud check on Li+/FSI-/DME
   (`--quick`, 5.5 min on 2 cores): CREST found the same minimum as the 24 poses
   (gain 0.0003 eV).
+- First CREST round on Grace (2026-11-23, full mode, 8 cores; 5-22 min per
+  cluster, ~0.7-3 SU): CREST lowered Li+/FSI-/TTE by 0.178 eV and Li(DEE)2+ by
+  0.086 eV below the best of 48 poses from two machines, and confirmed
+  Li+/FSI-/DME and Li(TTE)2+. Pose sampling alone, even pooled, can miss a
+  valley by ~0.1-0.2 eV in flexible or diluent-containing clusters; at this cost
+  CREST is affordable for every Li+ cluster of a production campaign. After
+  CREST the gain is reported (crest_gain_eV) and not counted as drift.
+  Exchange energies (n = 2, GFN2-xTB/ALPB ether): DME -2.679, DEE -2.673,
+  TTE -3.908 eV. TTE is clearly separated; DME and DEE are not distinguishable
+  at this level.
 - Isolated molecules enter every exchange energy, so they get 60 RDKit
   embeddings and at least 12 optimized conformers (cheap). With the old
   10 embeddings one machine never found the lowest FSI- conformer (0.053 eV).
@@ -132,6 +142,41 @@ D1 is kept for solvents. For diluents (role `diluent`), [Li(S)4]+ and
 the run time. A diluent is defined by barely solvating Li+, so only exchange_n2
 and binding_n1 are computed for it (`run_exchange --saturated auto`; `always`
 restores the old behaviour).
+
+### D9 — DFT single points on the xtb minima (2026-11-24)
+
+With CREST-checked minima, GFN2-xTB/ALPB(ether) separates TTE from the glymes but
+gives DME and DEE the same exchange energy (-2.679 vs -2.673 eV), while the
+PNNL series finds DEE more anion-rich. Before changing the descriptor, the level
+of theory is tested: `dft_sp` writes one ORCA input per minimum
+(wB97X-D3/def2-TZVPD, def2/J RIJCOSX, TightSCF, CPCM epsilon 4.33 / n 1.3526,
+the level of D5 and orca_check), `orca_sp_array.sbatch` runs them on Grace and
+`dft_sp import` writes records labelled dft_single_point_on_xtb_geometry and the
+DFT reaction energies next to the xtb ones. Geometries stay xtb (no DFT
+re-optimization) and energies stay electronic, so the comparison isolates the
+Hamiltonian and continuum. If DME and DEE still coincide at DFT, the limitation
+is in the descriptor (cluster size, missing free-energy terms), not in xtb.
+
+### D10 — First DFT results; continuum scan; no MLIP for now (2026-12-09)
+
+First single points (13 of 14; Li(TTE)2+ pending): exchange n = 2 is -2.679 (DME)
+and -2.673 eV (DEE) with GFN2-xTB/ALPB and +0.981 and +1.281 eV with
+wB97X-D3/def2-TZVPD/CPCM(ether); binding n = 1 is -2.659 / -2.767 / -1.751 eV
+(xtb; DME, DEE, TTE) and -1.564 / -1.603 / -0.819 eV (DFT). The DFT - xtb
+difference is large but nearly constant within a reaction type (3.66 and 3.95 eV
+for exchange; 0.93 to 1.16 eV for binding), so xtb energies are not usable as
+labels but a learned correction (Delta-learning) is plausible. Consequences:
+
+- `dft_sp export --continuum gas|ether|dme|eps=E,n=N` writes the same geometries
+  at other continua and `dft_sp compare` puts them side by side; the gas-phase
+  column separates the electronic-structure error from the solvation model
+  (ion + ion -> neutral pair reactions depend strongly on the dielectric
+  constant).
+- The MLIP tier is postponed. The project closes on: validated cluster protocol
+  (sampling + CREST), DFT labels on a benchmark set of known solvents and
+  diluents, and a Delta-learning model xtb -> DFT evaluated with family splits.
+- `scripts/grace/dft_collect.sh` reports the status of the ORCA folders and packs
+  only the results, to avoid copying a folder while ORCA is still running.
 
 ## Physical rules enforced in code
 
